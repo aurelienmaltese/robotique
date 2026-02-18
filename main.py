@@ -3,6 +3,7 @@ import numpy as np
 from typing import List, Tuple, Optional, Set
 import random
 
+#test voir si le commit part sur le git
 
 class Maze:
     """
