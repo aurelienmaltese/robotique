@@ -594,3 +594,469 @@ class Maze: #classe Maze
 
         self.visualizePath(None, explored, None, len(explored) if explored else 0, algo_name='Dijkstra (reward-based)')
         return None
+
+    def solveBidirectionalAstar(self):
+        """
+        Résolution par A* bidirectionnel (4 directions).
+        Lance deux recherches simultanément : une du start vers goal, une du goal vers start.
+        Les deux se rencontrent au milieu, ce qui est plus efficace sur les longs chemins.
+        Retourne le chemin (liste de positions) ou None si aucun chemin trouvé.
+        """
+        from queue import PriorityQueue
+
+        def heuristic(a, b):
+            return abs(a[0] - b[0]) + abs(a[1] - b[1])  # Distance de Manhattan
+
+        # Initialisation des deux directions
+        # Forward: start -> goal
+        open_set_forward = PriorityQueue()
+        open_set_forward.put((heuristic(self.start, self.goal), self.start))
+        came_from_forward = {}
+        g_score_forward = {self.start: 0.0}
+        f_score_forward = {self.start: heuristic(self.start, self.goal)}
+        explored_forward = set()
+
+        # Backward: goal -> start
+        open_set_backward = PriorityQueue()
+        open_set_backward.put((heuristic(self.goal, self.start), self.goal))
+        came_from_backward = {}
+        g_score_backward = {self.goal: 0.0}
+        f_score_backward = {self.goal: heuristic(self.goal, self.start)}
+        explored_backward = set()
+
+        # Ensemble pour les cellules explorées au total
+        explored_all = set()
+        
+        # Point de rencontre
+        meeting_point = None
+        min_f_sum = float('inf')
+
+        while not open_set_forward.empty() or not open_set_backward.empty():
+            # Expansion forward
+            if not open_set_forward.empty():
+                current_f = open_set_forward.get()[1]
+                
+                if current_f not in explored_forward:
+                    explored_forward.add(current_f)
+                    explored_all.add(current_f)
+
+                    # Vérifier si on s'est rencontré
+                    if current_f in explored_backward:
+                        meeting_point = current_f
+                        break
+
+                    for neighbor in self.getPassableNeighbors(current_f):
+                        tentative_g = g_score_forward[current_f] + 1.0
+
+                        if neighbor not in g_score_forward or tentative_g < g_score_forward[neighbor]:
+                            came_from_forward[neighbor] = current_f
+                            g_score_forward[neighbor] = tentative_g
+                            f_score_forward[neighbor] = tentative_g + heuristic(neighbor, self.goal)
+
+                            if neighbor not in [i[1] for i in open_set_forward.queue]:
+                                open_set_forward.put((f_score_forward[neighbor], neighbor))
+
+                            # Mettre à jour le meeting point si ce voisin a aussi été exploré en backward
+                            if neighbor in g_score_backward:
+                                current_f_sum = g_score_forward[neighbor] + g_score_backward[neighbor]
+                                if current_f_sum < min_f_sum:
+                                    min_f_sum = current_f_sum
+                                    meeting_point = neighbor
+
+            # Expansion backward
+            if not open_set_backward.empty():
+                current_b = open_set_backward.get()[1]
+                
+                if current_b not in explored_backward:
+                    explored_backward.add(current_b)
+                    explored_all.add(current_b)
+
+                    # Vérifier si on s'est rencontré
+                    if current_b in explored_forward:
+                        meeting_point = current_b
+                        break
+
+                    for neighbor in self.getPassableNeighbors(current_b):
+                        tentative_g = g_score_backward[current_b] + 1.0
+
+                        if neighbor not in g_score_backward or tentative_g < g_score_backward[neighbor]:
+                            came_from_backward[neighbor] = current_b
+                            g_score_backward[neighbor] = tentative_g
+                            f_score_backward[neighbor] = tentative_g + heuristic(neighbor, self.start)
+
+                            if neighbor not in [i[1] for i in open_set_backward.queue]:
+                                open_set_backward.put((f_score_backward[neighbor], neighbor))
+
+                            # Mettre à jour le meeting point si ce voisin a aussi été exploré en forward
+                            if neighbor in g_score_forward:
+                                current_b_sum = g_score_forward[neighbor] + g_score_backward[neighbor]
+                                if current_b_sum < min_f_sum:
+                                    min_f_sum = current_b_sum
+                                    meeting_point = neighbor
+
+        # Reconstruire le chemin si on a trouvé une rencontre
+        if meeting_point is not None:
+            # Chemin forward : start -> meeting_point
+            path_forward = []
+            current = meeting_point
+            while current in came_from_forward:
+                path_forward.append(current)
+                current = came_from_forward[current]
+            path_forward.append(self.start)
+            path_forward = path_forward[::-1]
+
+            # Chemin backward : goal -> meeting_point
+            path_backward = []
+            current = meeting_point
+            while current in came_from_backward:
+                path_backward.append(current)
+                current = came_from_backward[current]
+            path_backward.append(self.goal)
+
+            # Fusionner les chemins
+            final_path = path_forward[:-1] + path_backward  # Eviter de dupliquer meeting_point
+
+            total_cost = g_score_forward[meeting_point] + g_score_backward[meeting_point]
+            self.visualizePath(final_path, explored_all, total_cost, len(explored_all), algo_name='A* Bidirectionnel')
+            return final_path
+
+        # Aucun chemin trouvé
+        self.visualizePath(None, explored_all, None, len(explored_all) if explored_all else 0, algo_name='A* Bidirectionnel')
+        return None
+
+    def solveBidirectionalAstarWithDiag(self):
+        """
+        Résolution par A* bidirectionnel avec diagonales (8 directions).
+        Combine deux recherches A* qui se rencontrent au milieu.
+        Retourne le chemin (liste de positions) ou None si aucun chemin trouvé.
+        """
+        from queue import PriorityQueue
+        import math
+
+        def heuristic(a, b):
+            return math.sqrt((a[0] - b[0])**2 + (a[1] - b[1])**2)  # Euclidienne
+
+        def move_cost(a, b):
+            return math.sqrt((a[0] - b[0])**2 + (a[1] - b[1])**2)
+
+        # Forward: start -> goal
+        open_set_f = PriorityQueue()
+        open_set_f.put((heuristic(self.start, self.goal), self.start))
+        came_from_f = {}
+        g_score_f = {self.start: 0.0}
+        explored_f = set()
+
+        # Backward: goal -> start
+        open_set_b = PriorityQueue()
+        open_set_b.put((heuristic(self.goal, self.start), self.goal))
+        came_from_b = {}
+        g_score_b = {self.goal: 0.0}
+        explored_b = set()
+
+        explored_all = set()
+        meeting_point = None
+        min_f_sum = float('inf')
+
+        while not open_set_f.empty() or not open_set_b.empty():
+            # Forward expansion
+            if not open_set_f.empty():
+                current_f = open_set_f.get()[1]
+                
+                if current_f not in explored_f:
+                    explored_f.add(current_f)
+                    explored_all.add(current_f)
+
+                    if current_f in explored_b:
+                        meeting_point = current_f
+                        break
+
+                    for neighbor in self.getPassableNeighborsWithDiag(current_f):
+                        tentative_g = g_score_f[current_f] + move_cost(current_f, neighbor)
+
+                        if neighbor not in g_score_f or tentative_g < g_score_f[neighbor]:
+                            came_from_f[neighbor] = current_f
+                            g_score_f[neighbor] = tentative_g
+                            f_score = tentative_g + heuristic(neighbor, self.goal)
+
+                            if neighbor not in [i[1] for i in open_set_f.queue]:
+                                open_set_f.put((f_score, neighbor))
+
+                            if neighbor in g_score_b:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_f_sum:
+                                    min_f_sum = current_sum
+                                    meeting_point = neighbor
+
+            # Backward expansion
+            if not open_set_b.empty():
+                current_b = open_set_b.get()[1]
+                
+                if current_b not in explored_b:
+                    explored_b.add(current_b)
+                    explored_all.add(current_b)
+
+                    if current_b in explored_f:
+                        meeting_point = current_b
+                        break
+
+                    for neighbor in self.getPassableNeighborsWithDiag(current_b):
+                        tentative_g = g_score_b[current_b] + move_cost(current_b, neighbor)
+
+                        if neighbor not in g_score_b or tentative_g < g_score_b[neighbor]:
+                            came_from_b[neighbor] = current_b
+                            g_score_b[neighbor] = tentative_g
+                            f_score = tentative_g + heuristic(neighbor, self.start)
+
+                            if neighbor not in [i[1] for i in open_set_b.queue]:
+                                open_set_b.put((f_score, neighbor))
+
+                            if neighbor in g_score_f:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_f_sum:
+                                    min_f_sum = current_sum
+                                    meeting_point = neighbor
+
+        if meeting_point is not None:
+            path_f = []
+            current = meeting_point
+            while current in came_from_f:
+                path_f.append(current)
+                current = came_from_f[current]
+            path_f.append(self.start)
+            path_f = path_f[::-1]
+
+            path_b = []
+            current = meeting_point
+            while current in came_from_b:
+                path_b.append(current)
+                current = came_from_b[current]
+            path_b.append(self.goal)
+
+            final_path = path_f[:-1] + path_b
+
+            total_cost = g_score_f[meeting_point] + g_score_b[meeting_point]
+            self.visualizePath(final_path, explored_all, total_cost, len(explored_all), algo_name='A* Bidirectionnel (diag)')
+            return final_path
+
+        self.visualizePath(None, explored_all, None, len(explored_all) if explored_all else 0, algo_name='A* Bidirectionnel (diag)')
+        return None
+
+    def solveBidirectionalDijkstra(self):
+        """
+        Résolution par Dijkstra bidirectionnel (4 directions).
+        Deux recherches Dijkstra se rencontrent au milieu pour une meilleure efficacité.
+        Retourne le chemin (liste de positions) ou None si aucun chemin trouvé.
+        """
+        from queue import PriorityQueue
+
+        # Forward: start -> goal
+        open_set_f = PriorityQueue()
+        open_set_f.put((0, self.start))
+        came_from_f = {}
+        g_score_f = {self.start: 0.0}
+        explored_f = set()
+
+        # Backward: goal -> start
+        open_set_b = PriorityQueue()
+        open_set_b.put((0, self.goal))
+        came_from_b = {}
+        g_score_b = {self.goal: 0.0}
+        explored_b = set()
+
+        explored_all = set()
+        meeting_point = None
+        min_g_sum = float('inf')
+
+        while not open_set_f.empty() or not open_set_b.empty():
+            # Forward
+            if not open_set_f.empty():
+                current_f = open_set_f.get()[1]
+                
+                if current_f not in explored_f:
+                    explored_f.add(current_f)
+                    explored_all.add(current_f)
+
+                    if current_f in explored_b:
+                        meeting_point = current_f
+                        break
+
+                    for neighbor in self.getPassableNeighbors(current_f):
+                        tentative_g = g_score_f[current_f] + 1.0
+
+                        if neighbor not in g_score_f or tentative_g < g_score_f[neighbor]:
+                            came_from_f[neighbor] = current_f
+                            g_score_f[neighbor] = tentative_g
+
+                            if neighbor not in [i[1] for i in open_set_f.queue]:
+                                open_set_f.put((g_score_f[neighbor], neighbor))
+
+                            if neighbor in g_score_b:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_g_sum:
+                                    min_g_sum = current_sum
+                                    meeting_point = neighbor
+
+            # Backward
+            if not open_set_b.empty():
+                current_b = open_set_b.get()[1]
+                
+                if current_b not in explored_b:
+                    explored_b.add(current_b)
+                    explored_all.add(current_b)
+
+                    if current_b in explored_f:
+                        meeting_point = current_b
+                        break
+
+                    for neighbor in self.getPassableNeighbors(current_b):
+                        tentative_g = g_score_b[current_b] + 1.0
+
+                        if neighbor not in g_score_b or tentative_g < g_score_b[neighbor]:
+                            came_from_b[neighbor] = current_b
+                            g_score_b[neighbor] = tentative_g
+
+                            if neighbor not in [i[1] for i in open_set_b.queue]:
+                                open_set_b.put((g_score_b[neighbor], neighbor))
+
+                            if neighbor in g_score_f:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_g_sum:
+                                    min_g_sum = current_sum
+                                    meeting_point = neighbor
+
+        if meeting_point is not None:
+            path_f = []
+            current = meeting_point
+            while current in came_from_f:
+                path_f.append(current)
+                current = came_from_f[current]
+            path_f.append(self.start)
+            path_f = path_f[::-1]
+
+            path_b = []
+            current = meeting_point
+            while current in came_from_b:
+                path_b.append(current)
+                current = came_from_b[current]
+            path_b.append(self.goal)
+
+            final_path = path_f[:-1] + path_b
+
+            total_cost = g_score_f[meeting_point] + g_score_b[meeting_point]
+            self.visualizePath(final_path, explored_all, total_cost, len(explored_all), algo_name='Dijkstra Bidirectionnel')
+            return final_path
+
+        self.visualizePath(None, explored_all, None, len(explored_all) if explored_all else 0, algo_name='Dijkstra Bidirectionnel')
+        return None
+
+    def solveBidirectionalDijkstraWithDiag(self):
+        """
+        Résolution par Dijkstra bidirectionnel avec diagonales (8 directions).
+        Deux recherches Dijkstra se rencontrent au milieu avec coût euclidien.
+        Retourne le chemin (liste de positions) ou None si aucun chemin trouvé.
+        """
+        from queue import PriorityQueue
+        import math
+
+        def move_cost(a, b):
+            return math.hypot(a[0] - b[0], a[1] - b[1])
+
+        # Forward: start -> goal
+        open_set_f = PriorityQueue()
+        open_set_f.put((0, self.start))
+        came_from_f = {}
+        g_score_f = {self.start: 0.0}
+        explored_f = set()
+
+        # Backward: goal -> start
+        open_set_b = PriorityQueue()
+        open_set_b.put((0, self.goal))
+        came_from_b = {}
+        g_score_b = {self.goal: 0.0}
+        explored_b = set()
+
+        explored_all = set()
+        meeting_point = None
+        min_g_sum = float('inf')
+
+        while not open_set_f.empty() or not open_set_b.empty():
+            # Forward
+            if not open_set_f.empty():
+                current_f = open_set_f.get()[1]
+                
+                if current_f not in explored_f:
+                    explored_f.add(current_f)
+                    explored_all.add(current_f)
+
+                    if current_f in explored_b:
+                        meeting_point = current_f
+                        break
+
+                    for neighbor in self.getPassableNeighborsWithDiag(current_f):
+                        tentative_g = g_score_f[current_f] + move_cost(current_f, neighbor)
+
+                        if neighbor not in g_score_f or tentative_g < g_score_f[neighbor]:
+                            came_from_f[neighbor] = current_f
+                            g_score_f[neighbor] = tentative_g
+
+                            if neighbor not in [i[1] for i in open_set_f.queue]:
+                                open_set_f.put((g_score_f[neighbor], neighbor))
+
+                            if neighbor in g_score_b:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_g_sum:
+                                    min_g_sum = current_sum
+                                    meeting_point = neighbor
+
+            # Backward
+            if not open_set_b.empty():
+                current_b = open_set_b.get()[1]
+                
+                if current_b not in explored_b:
+                    explored_b.add(current_b)
+                    explored_all.add(current_b)
+
+                    if current_b in explored_f:
+                        meeting_point = current_b
+                        break
+
+                    for neighbor in self.getPassableNeighborsWithDiag(current_b):
+                        tentative_g = g_score_b[current_b] + move_cost(current_b, neighbor)
+
+                        if neighbor not in g_score_b or tentative_g < g_score_b[neighbor]:
+                            came_from_b[neighbor] = current_b
+                            g_score_b[neighbor] = tentative_g
+
+                            if neighbor not in [i[1] for i in open_set_b.queue]:
+                                open_set_b.put((g_score_b[neighbor], neighbor))
+
+                            if neighbor in g_score_f:
+                                current_sum = g_score_f[neighbor] + g_score_b[neighbor]
+                                if current_sum < min_g_sum:
+                                    min_g_sum = current_sum
+                                    meeting_point = neighbor
+
+        if meeting_point is not None:
+            path_f = []
+            current = meeting_point
+            while current in came_from_f:
+                path_f.append(current)
+                current = came_from_f[current]
+            path_f.append(self.start)
+            path_f = path_f[::-1]
+
+            path_b = []
+            current = meeting_point
+            while current in came_from_b:
+                path_b.append(current)
+                current = came_from_b[current]
+            path_b.append(self.goal)
+
+            final_path = path_f[:-1] + path_b
+
+            total_cost = g_score_f[meeting_point] + g_score_b[meeting_point]
+            self.visualizePath(final_path, explored_all, total_cost, len(explored_all), algo_name='Dijkstra Bidirectionnel (diag)')
+            return final_path
+
+        self.visualizePath(None, explored_all, None, len(explored_all) if explored_all else 0, algo_name='Dijkstra Bidirectionnel (diag)')
+        return None
